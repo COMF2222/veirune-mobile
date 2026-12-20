@@ -3,7 +3,7 @@ const config: CapacitorConfig = {
   appId: "work.comf.fastcloud.mobile",
   appName: "Veirune",
   webDir: "dist",
-  android: { backgroundColor: "#0c0d12" },
-  ios: { backgroundColor: "#0c0d12", contentInset: "never" },
+  android: { backgroundColor: "#08090c" },
+  ios: { backgroundColor: "#08090c", contentInset: "never" },
 };
 export default config;

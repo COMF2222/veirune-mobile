@@ -8,13 +8,13 @@ const rgb = (value: unknown, fallback: number[]) =>
     ? value.map((channel) => Math.max(0, Math.min(255, channel)))
     : fallback;
 export function mobileTheme(prefs: Record<string, unknown>, light: boolean) {
-  const base = light ? [245, 245, 249] : [12, 13, 18];
+  const base = light ? [246, 246, 249] : [8, 9, 12];
   const opacity = Math.max(
     0,
     Math.min(1, Number(prefs.panel_opacity ?? 0.85) || 0),
   );
   const palette = panelPalette(
-    rgb(prefs.panel_rgb, light ? [255, 255, 255] : [25, 27, 35]),
+    rgb(prefs.panel_rgb, light ? [248, 248, 251] : [24, 25, 31]),
     opacity,
     light,
   );
@@ -37,7 +37,7 @@ export function mobileTheme(prefs: Record<string, unknown>, light: boolean) {
   const muted = readable(prefs.muted_text_rgb, palette.muted, 4.5);
   const accent = readable(
     prefs.accent_rgb,
-    light ? [37, 42, 75] : [255, 255, 255],
+    light ? [198, 61, 18] : [255, 91, 36],
     4.5,
   );
   const onAccent =
@@ -53,12 +53,17 @@ export function mobileTheme(prefs: Record<string, unknown>, light: boolean) {
     onAccent,
     vars: {
       "--bg": css(base),
+      "--bg-rgb": base.join(","),
       "--surface-rgb": palette.surface.join(","),
       "--solid": css(palette.background),
+      "--solid-rgb": palette.background.join(","),
       "--chrome": css(palette.backgrounds[1]),
       "--text": css(text),
+      "--text-rgb": text.join(","),
       "--muted": css(muted),
+      "--muted-rgb": muted.join(","),
       "--accent": css(accent),
+      "--accent-rgb": accent.join(","),
       "--on-accent": css(onAccent),
       "--line": css(readable(null, palette.controlLine, 3)),
       "--panel-opacity": String(opacity),

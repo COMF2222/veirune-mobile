@@ -2,6 +2,49 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.2.0",
+      "ru": {
+        "title": "Veirune Mobile 0.2.0",
+        "changes": [
+          "Новый UI и UX в духе Яндекс Музыки, но в фирменных цветах Veirune: оранжевый акцент, тёмные поверхности и собственные градиенты вместо копирования палитры.",
+          "Перестроена навигация: у основных разделов больше нет общей шапки — у каждого свой верхний блок; подборки, артисты и популярное стали горизонтальными лентами, а в «Моей музыке» появились плитки коллекций и hero-карточка лайков/истории.",
+          "Полностью переработан плеер: свайп вниз для сворачивания, нижний док «Плеер / Текст / Очередь / Комменты / Ещё», очередь прямо в плеере, а таймер, радио и звук собраны в одном листе.",
+          "В поиске появились недавние запросы и мозаика настроений; в профиле — кнопка настроек, группы разделов и отдельный выход.",
+          "Убран выбор редакции из главной, меню трека, плеера и настроек.",
+          "Повышены стабильность и скорость: адаптивный опрос плеера без лишних перерисовок, мемоизация обложек и экранов, мгновенные лайки с откатом, защита от сбоя интерфейса и быстрое восстановление после потери сети.",
+          "Чаты переработаны: поиск и фильтры, личные диалоги и группы, создание группы с друзьями, карточки треков в сообщениях и вложения с подписью.",
+          "Добавлено совместное прослушивание в группах: общая комната с синхронным плеером, очередь с указанием автора, управление с телефона и подключение к комнате из любого экрана.",
+          "Новая модалка выбора музыки ищет по всему SoundCloud, показывает лайки, историю, плейлисты и текущий плеер; плейлист можно целиком добавить в общую очередь, а трек — отправить в личный чат или группу.",
+          "Комнаты теперь можно приглашать по временной ссылке или коду: друг вступает в группу и сразу попадает в общее прослушивание.",
+          "Очередь стала совместной: голосование поднимает треки выше, лайки сохраняются отдельно, а сессию можно сохранить в приватный плейлист SoundCloud.",
+          "Добавлены роли ведущего: режим «только ведущий управляет», передача пульта и блокировка перемотки; история комнаты показывает, что слушали и с кем.",
+          "В комнате появились быстрые эмодзи-реакции и комментарии с привязкой ко времени трека; сервис подбирает общий вкус группы по лайкам участников.",
+          "Комната работает устойчивее без сети: очередь и состояние кэшируются на устройстве, а действия отправляются после восстановления связи.",
+          "Исправлена загрузка лайков: подтягиваются все страницы, а выбор музыки ищет по всем лайкам и подгружает список по мере прокрутки."
+        ]
+      },
+      "en": {
+        "title": "Veirune Mobile 0.2.0",
+        "changes": [
+          "New UI and UX inspired by Yandex Music’s flows but in Veirune’s own colours: an orange accent, dark surfaces and original gradients instead of copying another palette.",
+          "Navigation was restructured: main tabs no longer share a global header; charts, artists and playlists became horizontal shelves, while Library gained collection tiles and a quick shelf hero for likes/history.",
+          "The player was rebuilt: swipe down to collapse, a bottom dock for Player / Lyrics / Queue / Comments, the queue inside the player, and radio, sleep timer and sound controls gathered in one sheet.",
+          "Search now keeps recent queries and has an editorial mood mosaic; Profile has a settings shortcut, grouped sections and a separate sign-out action.",
+          "Editors’ picks were removed from Home, the track menu, the player and Settings.",
+          "Stability and speed improved: adaptive player polling without redundant re-renders, memoized artwork and screens, optimistic likes with rollback, an interface error boundary and quicker network recovery.",
+          "Chats were redesigned: search and filters, direct chats and groups, group creation with friends, music cards in messages and attachments with captions.",
+          "Added group listening together: a shared room with a synced player, a queue showing who added each track, phone controls and joining the room from any screen.",
+          "The new music picker searches all of SoundCloud and shows likes, history, playlists and the current player; a whole playlist can be queued and a track can be shared to a direct chat or group.",
+          "Rooms can now be invited with a temporary link or code: a friend joins the group and lands straight in shared listening.",
+          "The queue is collaborative: votes move tracks up, likes are tracked separately, and a session can be saved to a private SoundCloud playlist.",
+          "Added host roles: host-only playback, remote transfer and seek locking; room history shows what was played and with whom.",
+          "Rooms now have quick emoji reactions and timestamped track comments, and Group Taste suggests music from members’ shared likes.",
+          "Rooms are more resilient offline: the queue and state are cached on the device and actions sync when the connection returns.",
+          "Fixed likes loading: every page is fetched, and the music picker searches all likes and auto-loads the list while scrolling."
+        ]
+      }
+    },
+    {
       "version": "0.1.13",
       "ru": {
         "title": "Veirune Mobile 0.1.13",

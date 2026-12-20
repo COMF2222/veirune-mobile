@@ -1,5 +1,32 @@
 # Verification
 
+## 0.2.0 redesign
+
+Mobile 0.2.0 was redesigned in the Yandex Music visual direction and editors'
+picks were removed from Home, track menus, the player, Settings and the demo
+fixture. The Messages tab was then rebuilt around search, filters, direct chats
+and groups, and the mobile app gained group listening rooms with the backend's
+shared queue/player endpoints (synced local playback, room controls, playlist
+queueing and track cards with attachments). Rooms now also include expiring
+invite codes/links, collaborative voting and likes on the queue, host-only
+playback with remote transfer and seek locking, emoji/timestamped reactions,
+per-session history, saving a session to a private SoundCloud playlist, group
+taste recommendations and an offline room cache/outbox. Likes loading now
+paginates all pages and the music picker searches and auto-loads the full likes
+list instead of showing a capped first page.
+
+TypeScript check, 64 shared tests, the production web build, the signed Android
+release build (`testDebugUnitTest` and `lintRelease` included) and re-staging
+all passed locally on Windows. Backend chat and server tests (53 cases) pass;
+the full backend discovery run had only two environment errors (missing
+`cryptography` module and a Windows temp-file lock) unrelated to chat. Staging
+verified version 0.2.0, build 2000, 12,185,721 bytes, SHA-256
+`e63da3c900f0d345e7231bdb3f320b14e32181d556ee6c2ca113a3d44a268d36` and the
+persistent release certificate. No phone is connected: real-device Honor
+layout, touch, group-listening sync, invite deep links, offline recovery,
+playback and installation checks remain pending. iOS was not built or tested on
+Windows. Nothing was published or deployed.
+
 ## 0.1.12 verified endpoint migration
 
 Signed release APK 0.1.12 / build 1012 passed the pinned-certificate and package

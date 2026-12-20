@@ -5,6 +5,7 @@ import { shuffled } from "./contracts";
 import { blocked, useCloud } from "./cloud";
 import { artist, type PlayerState, type Track } from "./types";
 import { searchRecommendations } from "./searchRecommendations";
+import { samePlayerState } from "./playerState";
 import {
   stationSeeds,
   stationOpening,
@@ -30,7 +31,9 @@ export async function refreshPlayer() {
   if (pending || !nativePlatform) return;
   pending = true;
   try {
-    usePlayer.setState({ state: await native.player() });
+    const next = await native.player();
+    if (samePlayerState(usePlayer.getState().state, next)) return;
+    usePlayer.setState({ state: next });
   } finally {
     pending = false;
   }
@@ -85,6 +88,8 @@ export async function control(
   if (preview) {
     const s = { ...usePlayer.getState().state };
     if (action === "toggle") s.playing = !s.playing;
+    if (action === "play") s.playing = true;
+    if (action === "pause") s.playing = false;
     if (action === "next") s.index = Math.min(s.index + 1, s.queue.length - 1);
     if (action === "previous" || action === "previous_track")
       s.index = Math.max(0, s.index - 1);

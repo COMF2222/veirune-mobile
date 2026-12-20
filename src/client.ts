@@ -24,6 +24,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -62,10 +63,15 @@ async function loadRequest<T>(
         body: body === undefined ? undefined : JSON.stringify(body),
       }).then(async (r) => ({ status: r.status, data: await r.json() }));
   if (response.status < 200 || response.status >= 300) {
-    const data = response.data as { error?: string; message?: string };
+    const data = response.data as {
+      error?: string;
+      message?: string;
+      code?: string;
+    };
     throw new ApiError(
       response.status,
       data?.error || data?.message || `HTTP ${response.status}`,
+      data?.code,
     );
   }
   return normalize<T>(response.data);
@@ -87,39 +93,49 @@ export async function collection<T>(
         : "users";
   return collectionItems(rows, kind) as T[];
 }
+/**
+ * Loads every like, including accounts where SoundCloud ignores linked
+ * partitioning and caps a page at 50 items. The short-page offset probe is
+ * bounded and de-duplicates repeated pages.
+ */
+async function paginatedLikes(
+  path: string,
+  maximum = 5000,
+): Promise<Track[]> {
+  const query = "limit=200&access=playable,preview,blocked";
+  const first = await collection<Track>(`${path}?${query}`, maximum);
+  if (!first.length) return first;
+  const merged = new Map(first.map((track) => [track.id, track]));
+  let offset = first.length;
+  for (let page = 0; page < 100 && merged.size < maximum; page += 1) {
+    let chunk: Track[];
+    try {
+      chunk = await collection<Track>(
+        `${path}?limit=200&offset=${offset}&access=playable,preview,blocked`,
+        maximum,
+      );
+    } catch {
+      break;
+    }
+    let added = 0;
+    for (const track of chunk) {
+      if (!merged.has(track.id)) {
+        merged.set(track.id, track);
+        added += 1;
+      }
+    }
+    if (!chunk.length || !added) break;
+    offset += chunk.length;
+  }
+  return [...merged.values()].slice(0, maximum);
+}
 export const api = {
-  community: <T>(
-    action: "home" | "role" | "pick" | "editor" | "users",
-    input: {
-      trackId?: number;
-      active?: boolean;
-      userId?: number;
-      editor?: boolean;
-    } = {},
-  ) => {
-    const path =
-      action === "editor"
-        ? `/v1/admin/editors/${input.userId}`
-        : action === "users"
-          ? "/v1/admin/users"
-          : `/v1/community/${action === "pick" ? "picks" : action}`;
-    return request<T>(
-      path,
-      action === "pick" || action === "editor" ? "POST" : "GET",
-      action === "pick"
-        ? { trackId: input.trackId, active: input.active }
-        : action === "editor"
-          ? { editor: input.editor }
-          : undefined,
-    );
-  },
+  community: <T>(action: "home" = "home") =>
+    request<T>(`/v1/community/${action}`, "GET"),
   me: () => sc<User>("/me"),
   personal: () => request<Cloud>("/v1/me/personal"),
   patch: (body: unknown) => request<Cloud>("/v1/me/personal", "POST", body),
-  likes: () =>
-    collection<Track>(
-      "/me/likes/tracks?limit=200&access=playable,preview,blocked",
-    ),
+  likes: () => paginatedLikes("/me/likes/tracks"),
   history: () =>
     collection<Track>(
       "/me/recently-played/tracks?access=playable,preview,blocked",
@@ -149,10 +165,8 @@ export const api = {
     ),
   userPlaylists: (id: number) =>
     collection<Playlist>(`/users/${urn("users", id)}/playlists?limit=200`),
-  userLikes: (id: number) =>
-    collection<Track>(
-      `/users/${urn("users", id)}/likes/tracks?limit=200&access=playable,preview,blocked`,
-    ),
+  userLikes: (id: number, maximum = 5000) =>
+    paginatedLikes(`/users/${urn("users", id)}/likes/tracks`, maximum),
   userReposts: (id: number) =>
     collection<Track>(`/users/${urn("users", id)}/reposts/tracks?limit=200`),
   userRepostedPlaylists: (id: number) =>

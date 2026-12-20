@@ -1,7 +1,6 @@
 import { lockPageScroll } from "./modalScroll";
-import { EditorialButton } from "./Community";
 import { listenerLabel } from "./communityLabels";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, memo, type ReactNode } from "react";
 import {
   X,
   MoreHorizontal,
@@ -15,8 +14,10 @@ import {
   Download,
   ListPlus,
   Radio,
+  Headphones,
 } from "lucide-react";
 import { api, artwork } from "./client";
+import { useChat } from "./chatStore";
 import { artworkCandidates } from "./artworkQuality";
 import { native } from "./native";
 import { dislike, useCloud } from "./cloud";
@@ -38,17 +39,26 @@ export function useResource<T>(
   const revision = useApp((s) => s.revision);
   const identity = JSON.stringify(deps);
   const previousIdentity = useRef(identity);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    setError("");
-    if (previousIdentity.current !== identity) {
-      setValue(initial);
+    const changed = previousIdentity.current !== identity;
+    if (changed) {
       previousIdentity.current = identity;
+      setValue(initial);
+      setError("");
+      setLoading(true);
+    } else {
+      setError("");
+      if (valueRef.current === undefined) setLoading(true);
     }
     load()
       .then((v) => {
-        if (alive) setValue(v);
+        if (alive) {
+          setValue(v);
+          setError("");
+        }
       })
       .catch((e) => {
         if (alive) setError(e instanceof Error ? e.message : String(e));
@@ -62,7 +72,7 @@ export function useResource<T>(
   }, [...deps, revision]);
   return { value, error, loading };
 }
-export function RemoteImage({
+export const RemoteImage = memo(function RemoteImage({
   src,
   alt = "",
   className = "",
@@ -135,11 +145,11 @@ export function RemoteImage({
       draggable={false}
     />
   ) : (
-    <span ref={placeholder} className={"image-placeholder " + className}>
-      <Music2 size={22} />
+    <span ref={placeholder} className={"image-placeholder " + className} aria-hidden="true">
+      <Music2 size={Math.max(16, Math.round(pixels > 300 ? 30 : 20))} />
     </span>
   );
-}
+});
 export function Sheet({
   title,
   children,
@@ -256,18 +266,49 @@ export function TrackList({
   onPlay,
   removable,
   onRemove,
+  layout = "list",
 }: {
   tracks: Track[];
   listenerCounts?: Record<number, number>;
   onPlay?: (index: number) => void;
   removable?: boolean;
   onRemove?: (track: Track) => void;
+  layout?: "list" | "horizontal";
 }) {
   const t = useText();
   const likes = useApp((s) => s.likes);
   const english = useCloud((s) => s.cloud.preferences.language) === "English";
   const current = usePlayer((s) => s.state.queue[s.state.index]?.id);
+  const likedIds = useMemo(() => new Set(likes.map((item) => item.id)), [likes]);
   const [menu, setMenu] = useState<Track | null>(null);
+  if (layout === "horizontal")
+    return (
+      <div className="track-rail" role="list">
+        {tracks.map((track, index) => (
+          <button
+            role="listitem"
+            className={"track-card " + (current === track.id ? "current" : "")}
+            key={`${track.id}-${index}`}
+            aria-label={`${t("Слушать", "Play")} ${track.title}`}
+            onClick={() =>
+              onPlay ? onPlay(index) : void run(() => play(tracks, index))
+            }
+          >
+            <span className="track-card-art">
+              <RemoteImage
+                src={track.artwork_url || track.artwork?.["500x500"]}
+                pixels={500}
+              />
+              <span className="track-card-play" aria-hidden="true">
+                <Play size={18} fill="currentColor" />
+              </span>
+            </span>
+            <strong>{track.title}</strong>
+            <small>{artist(track)}</small>
+          </button>
+        ))}
+      </div>
+    );
   return (
     <>
       <div className="track-list">
@@ -282,15 +323,17 @@ export function TrackList({
                 onPlay ? onPlay(index) : void run(() => play(tracks, index))
               }
             >
-              <RemoteImage
-                src={track.artwork_url || track.artwork?.["500x500"]}
-                className="artwork"
-              />
-              <span>
+              <span className="track-art">
+                <RemoteImage
+                  src={track.artwork_url || track.artwork?.["500x500"]}
+                  className="artwork"
+                />
+              </span>
+              <span className="track-copy">
                 <strong>{track.title}</strong>
                 <small>{artist(track)}</small>
                 {listenerCounts?.[track.id] != null && (
-                  <small>
+                  <small className="track-listeners">
                     {listenerLabel(listenerCounts[track.id], english)}
                   </small>
                 )}
@@ -298,21 +341,18 @@ export function TrackList({
             </button>
             <button
               className={
-                "icon-button " +
-                (likes.some((l) => l.id === track.id) ? "liked" : "")
+                "icon-button track-like " + (likedIds.has(track.id) ? "liked" : "")
               }
               aria-label={t("Нравится", "Like")}
               onClick={() => void run(() => toggleLike(track))}
             >
               <Heart
                 size={19}
-                fill={
-                  likes.some((l) => l.id === track.id) ? "currentColor" : "none"
-                }
+                fill={likedIds.has(track.id) ? "currentColor" : "none"}
               />
             </button>
             <button
-              className="icon-button"
+              className="icon-button track-more"
               aria-label={t("Действия с треком", "Track actions")}
               onClick={() => setMenu(track)}
             >
@@ -342,6 +382,7 @@ export function TrackMenu({
 }) {
   const t = useText();
   const playlists = useApp((s) => s.playlists);
+  const listenGroupId = useChat((s) => s.listenGroupId);
   const [choose, setChoose] = useState(false);
   const rated = useCloud(
     (s) => s.cloud.trackFeedback[String(track.id)]?.disliked,
@@ -406,6 +447,25 @@ export function TrackMenu({
             <Plus />
             {t("В очередь", "Add to queue")}
           </button>
+          {listenGroupId != null && (
+            <button
+              onClick={() =>
+                action(async () => {
+                  await api.chat(
+                    `groups/${listenGroupId}/listen/queue`,
+                    "POST",
+                    { trackId: track.id },
+                  );
+                  notify(
+                    t("Трек добавлен в общую очередь", "Track added to shared queue"),
+                  );
+                })
+              }
+            >
+              <Headphones />
+              {t("В общую комнату", "Add to shared room")}
+            </button>
+          )}
           <button onClick={() => setChoose(true)}>
             <Plus />
             {t("В плейлист", "Add to playlist")}
@@ -421,7 +481,6 @@ export function TrackMenu({
             <Radio />
             {t("Волна по треку", "Track radio")}
           </button>
-          <EditorialButton id={track.id} />
           <button onClick={() => action(() => share(track))}>
             <Share2 />
             {t("Поделиться", "Share")}
@@ -471,21 +530,32 @@ export function TrackMenu({
     </Sheet>
   );
 }
-export function PlaylistCards({ lists }: { lists: Playlist[] }) {
+export function PlaylistCards({
+  lists,
+  layout = "grid",
+}: {
+  lists: Playlist[];
+  layout?: "grid" | "rail";
+}) {
   const t = useText();
   return (
-    <div className="playlist-grid">
+    <div className={layout === "rail" ? "playlist-rail" : "playlist-grid"}>
       {lists.map((list) => (
         <button
-          className="playlist-card"
+          className={"playlist-card " + layout}
           key={list.id}
           onClick={() => go("playlist", list)}
         >
-          <RemoteImage
-            src={list.artwork_url || list.tracks?.[0]?.artwork_url}
-            className="cover"
-            pixels={500}
-          />
+          <span className="playlist-cover-wrap">
+            <RemoteImage
+              src={list.artwork_url || list.tracks?.[0]?.artwork_url}
+              className="cover"
+              pixels={500}
+            />
+            <span className="playlist-play" aria-hidden="true">
+              <Play size={18} fill="currentColor" />
+            </span>
+          </span>
           <strong>{list.title}</strong>
           <small>
             {list.track_count != null

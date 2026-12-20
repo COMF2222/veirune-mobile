@@ -16,6 +16,12 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="veirune" android:host="join" />
+            </intent-filter>
         </activity>
 
         <activity-alias android:name=".Icon01" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="@string/app_name" android:icon="@mipmap/veirune_01" android:roundIcon="@mipmap/veirune_01"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>

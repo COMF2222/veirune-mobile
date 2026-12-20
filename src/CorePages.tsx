@@ -18,11 +18,16 @@ import {
   LogOut,
   Music2,
   Minus,
+  X,
+  History,
+  ListMusic,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
-import { api, request } from "./client";
+import { api, request, invalidateRequests } from "./client";
 import { useApp, go, run, signOut, refreshLibrary } from "./state";
-import { useCloud, dislike, change } from "./cloud";
-import { play, myWave } from "./player";
+import { useCloud, dislike, change, syncCloud } from "./cloud";
+import { play, myWave, control } from "./player";
 import { waveGreeting } from "./waveGreeting";
 import {
   TrackList,
@@ -67,23 +72,53 @@ export function Home() {
   const selected = modes.find(
     (row) => row[0] === (preferences.wave_mode || "Balanced"),
   )!;
+  const artists = [
+    ...new Map(
+      [...recent, ...likes]
+        .flatMap((track) => (track.user ? [track.user] : []))
+        .filter((user) => user?.username)
+        .map((user) => [user.id || user.username, user]),
+    ).values(),
+  ].slice(0, 10);
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading home-heading">
         <div>
           <p className="eyebrow">VEIRUNE / FOR YOU</p>
           <h1>{greeting}</h1>
+          <p className="page-subtitle">
+            {t(
+              "Музыка, которая подходит твоему настроению",
+              "Music that fits your mood",
+            )}
+          </p>
         </div>
-        <button
-          className="avatar-button"
-          aria-label={t("Мой профиль", "My profile")}
-          onClick={() => go("profile")}
-        >
-          <RemoteImage
-            src={useApp((s) => s.me?.avatar_url)}
-            className="avatar"
-          />
-        </button>
+        <div className="home-actions">
+          <button
+            className="icon-button home-refresh"
+            aria-label={t("Обновить данные", "Refresh")}
+            onClick={() =>
+              void run(async () => {
+                invalidateRequests();
+                await refreshLibrary();
+                await syncCloud();
+              })
+            }
+          >
+            <RefreshCw size={18} />
+          </button>
+          <button
+            className="avatar-button"
+            aria-label={t("Мой профиль", "My profile")}
+            onClick={() => go("profile")}
+          >
+            <RemoteImage
+              src={useApp((s) => s.me?.avatar_url)}
+              className="avatar"
+              pixels={200}
+            />
+          </button>
+        </div>
       </div>
       <section className="wave-card">
         <div className="wave-art" aria-hidden="true">
@@ -95,55 +130,136 @@ export function Home() {
           <span />
           <span />
         </div>
-        <p>{t("Твоя музыка. Твой ритм.", "Your music. Your rhythm.")}</p>
-        <h2>{t("Поймай свою волну", "Find your flow")}</h2>
-        <small>
-          {t(
-            "Любимое и новые открытия, под твой вкус",
-            "Favourites and discoveries, made for your taste",
-          )}
-        </small>
-        <div className="wave-actions">
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void run(async () =>
-                play(await myWave(likes, recent), 0, true),
-              ).finally(() => setBusy(false));
-            }}
-          >
-            <Play size={18} fill="currentColor" />
-            {busy
-              ? t("Готовим…", "Getting ready…")
-              : t("Новая волна", "Start My Wave")}
-          </button>
-          <button className="wave-mode" onClick={() => setModeOpen(true)}>
-            {t(selected[1], selected[2])} <span>⌄</span>
-          </button>
+        <div className="wave-copy">
+          <span className="wave-pill">
+            <Sparkles size={13} />
+            {t("Персонально для тебя", "Made for you")}
+          </span>
+          <p>{t("Твоя музыка. Твой ритм.", "Your music. Your rhythm.")}</p>
+          <h2>{t("Поймай свою волну", "Find your flow")}</h2>
+          <small>
+            {t(
+              "Любимое и новые открытия, под твой вкус",
+              "Favourites and discoveries, made for your taste",
+            )}
+          </small>
+          <div className="wave-actions">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void run(async () =>
+                  play(await myWave(likes, recent), 0, true),
+                ).finally(() => setBusy(false));
+              }}
+            >
+              <Play size={18} fill="currentColor" />
+              {busy
+                ? t("Готовим…", "Getting ready…")
+                : t("Новая волна", "Start My Wave")}
+            </button>
+            <button className="wave-mode" onClick={() => setModeOpen(true)}>
+              {t(selected[1], selected[2])} <span>⌄</span>
+            </button>
+          </div>
         </div>
       </section>
+      <div className="home-quick" role="navigation" aria-label={t("Быстрый доступ", "Quick access")}>
+        <button
+          onClick={() => {
+            useApp.setState({ libraryTab: "likes" });
+            go("library");
+          }}
+        >
+          <span className="quick-icon quick-like">
+            <Heart size={20} fill="currentColor" />
+          </span>
+          <span>
+            <strong>{t("Любимое", "Liked")}</strong>
+            <small>
+              {likes.length
+                ? `${likes.length} ${t("треков", "tracks")}`
+                : t("Собери коллекцию", "Build a collection")}
+            </small>
+          </span>
+        </button>
+        <button
+          onClick={() => {
+            useApp.setState({ libraryTab: "history" });
+            go("library");
+          }}
+        >
+          <span className="quick-icon quick-history">
+            <History size={20} />
+          </span>
+          <span>
+            <strong>{t("История", "History")}</strong>
+            <small>
+              {recent.length
+                ? `${recent.length} ${t("недавних", "recent")}`
+                : t("Всё, что слушал", "What you played")}
+            </small>
+          </span>
+        </button>
+        <button
+          onClick={() => {
+            useApp.setState({ libraryTab: "playlists" });
+            go("library");
+          }}
+        >
+          <span className="quick-icon quick-playlists">
+            <ListMusic size={20} />
+          </span>
+          <span>
+            <strong>{t("Плейлисты", "Playlists")}</strong>
+            <small>
+              {lists.length
+                ? `${lists.length} ${t("подборок", "collections")}`
+                : t("Создай свою", "Create your own")}
+            </small>
+          </span>
+        </button>
+        <button onClick={() => go("offline")}>
+          <span className="quick-icon quick-offline">
+            <Download size={20} />
+          </span>
+          <span>
+            <strong>{t("Офлайн", "Offline")}</strong>
+            <small>{t("Без интернета", "Without internet")}</small>
+          </span>
+        </button>
+      </div>
       {preferences.show_community !== false && <CommunityHomeSection />}
       {recent.length > 0 && (
-        <section>
+        <section className="home-section">
           <div className="section-heading">
-            <h2>{t("Продолжить слушать", "Continue listening")}</h2>
+            <div>
+              <span className="section-kicker">
+                {t("ПРОДОЛЖИТЬ", "CONTINUE")}
+              </span>
+              <h2>{t("Продолжить слушать", "Continue listening")}</h2>
+            </div>
             <button className="text-button" onClick={() => go("library")}>
               {t("Все", "All")}
               <ArrowRight size={16} />
             </button>
           </div>
-          <TrackList tracks={recent.slice(0, 5)} />
+          <TrackList tracks={recent.slice(0, 8)} layout="horizontal" />
         </section>
       )}
       {lists.length > 0 && (
-        <section>
+        <section className="home-section">
           <div className="section-heading">
-            <h2>
-              {t("Твои подборки", "Your playlists")}{" "}
-              <small>{lists.length}</small>
-            </h2>
+            <div>
+              <span className="section-kicker">
+                {t("КОЛЛЕКЦИЯ", "COLLECTION")}
+              </span>
+              <h2>
+                {t("Твои подборки", "Your playlists")}{" "}
+                <small>{lists.length}</small>
+              </h2>
+            </div>
             <button
               className="text-button"
               onClick={() => {
@@ -154,7 +270,35 @@ export function Home() {
               {t("Все", "All")} <ArrowRight size={16} />
             </button>
           </div>
-          <PlaylistCards lists={lists.slice(0, 4)} />
+          <PlaylistCards lists={lists.slice(0, 8)} layout="rail" />
+        </section>
+      )}
+      {artists.length > 0 && (
+        <section className="home-section">
+          <div className="section-heading">
+            <div>
+              <span className="section-kicker">
+                {t("АРТИСТЫ", "ARTISTS")}
+              </span>
+              <h2>{t("Твои артисты", "Your artists")}</h2>
+            </div>
+          </div>
+          <div className="artist-rail">
+            {artists.map((user) => (
+              <button
+                key={user!.id || user!.username}
+                className="artist-pill"
+                onClick={() => go("artist", user as User)}
+              >
+                <RemoteImage
+                  src={user!.avatar_url}
+                  className="artist-avatar"
+                  pixels={200}
+                />
+                <strong>{user!.username}</strong>
+              </button>
+            ))}
+          </div>
         </section>
       )}
       {!likes.length && !recent.length && (
@@ -220,6 +364,40 @@ export function SearchPage() {
   const [text, setText] = useState(useApp.getState().searchQuery),
     [query, setQuery] = useState(useApp.getState().searchQuery),
     [kind, setKind] = useState("tracks");
+  const [history, setHistory] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem("veirune:search-history") || "[]",
+      );
+      return Array.isArray(raw)
+        ? raw
+            .filter((v): v is string => typeof v === "string" && !!v.trim())
+            .slice(0, 8)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const remember = (value: string) => {
+    const clean = value.trim();
+    if (!clean) return;
+    setHistory((current) => {
+      const next = [clean, ...current.filter((v) => v !== clean)].slice(0, 8);
+      try {
+        localStorage.setItem("veirune:search-history", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+  const search = (value: string, nextKind?: string) => {
+    const clean = value.trim();
+    if (!clean) return;
+    remember(clean);
+    setText(clean);
+    setQuery(clean);
+    if (nextKind) setKind(nextKind);
+    useApp.setState({ searchQuery: clean });
+  };
   const result = useResource(
     async () => {
       if (!query) return [];
@@ -242,13 +420,17 @@ export function SearchPage() {
   );
   return (
     <>
-      <h1>{t("Поиск", "Search")}</h1>
+      <div className="page-heading search-heading">
+        <div>
+          <p className="eyebrow">VEIRUNE / SEARCH</p>
+          <h1>{t("Поиск", "Search")}</h1>
+        </div>
+      </div>
       <form
         className="search-input"
         onSubmit={(e) => {
           e.preventDefault();
-          setQuery(text.trim());
-          useApp.setState({ searchQuery: text.trim() });
+          search(text);
         }}
       >
         <Search size={20} />
@@ -260,12 +442,30 @@ export function SearchPage() {
             "Tracks, mood, a line from a song…",
           )}
           aria-label={t("Поиск музыки", "Search music")}
+          enterKeyHint="search"
         />
-        <button className="icon-button" aria-label={t("Найти", "Search")}>
+        {text && (
+          <button
+            type="button"
+            className="icon-button search-clear"
+            aria-label={t("Очистить поиск", "Clear search")}
+            onClick={() => {
+              setText("");
+              setQuery("");
+              useApp.setState({ searchQuery: "" });
+            }}
+          >
+            <X size={18} />
+          </button>
+        )}
+        <button
+          className="icon-button search-submit"
+          aria-label={t("Найти", "Search")}
+        >
           <ArrowRight size={20} />
         </button>
       </form>
-      <div className="chips">
+      <div className="chips search-tabs" role="tablist" aria-label={t("Тип поиска", "Search type")}>
         {[
           ["tracks", "Треки", "Tracks"],
           ["playlists", "Плейлисты", "Playlists"],
@@ -283,33 +483,89 @@ export function SearchPage() {
       </div>
       {!query ? (
         <>
-          <h2>{t("Под настроение", "Find your mood")}</h2>
-          <div className="mood-grid">
-            {[
-              ["грустно", "sad", "☾"],
-              ["весело", "happy", "☀"],
-              ["в дороге", "road trip", "↗"],
-              ["на тренировке", "workout", "ϟ"],
-              ["спокойно", "calm", "≈"],
-              ["для работы", "focus", "◎"],
-            ].map((row) => (
-              <button
-                key={row[0]}
-                onClick={() => {
-                  const q = t(row[0], row[1]);
-                  setText(q);
-                  setQuery(q);
-                  setKind("tracks");
-                }}
-              >
-                <span>{row[2]}</span>
-                {t(row[0], row[1])}
-              </button>
-            ))}
-          </div>
+          {history.length > 0 && (
+            <section className="recent-searches">
+              <div className="section-heading">
+                <div>
+                  <span className="section-kicker">
+                    {t("ИСТОРИЯ", "HISTORY")}
+                  </span>
+                  <h2>{t("Недавние запросы", "Recent searches")}</h2>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setHistory([]);
+                    try {
+                      localStorage.removeItem("veirune:search-history");
+                    } catch {}
+                  }}
+                >
+                  {t("Очистить", "Clear")}
+                </button>
+              </div>
+              <div className="recent-search-chips">
+                {history.map((value) => (
+                  <button key={value} onClick={() => search(value, "tracks")}>
+                    <History size={14} />
+                    {value}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          <section className="search-discovery">
+            <div className="section-heading">
+              <div>
+                <span className="section-kicker">
+                  {t("НАСТРОЕНИЕ", "MOOD")}
+                </span>
+                <h2>{t("Под настроение", "Find your mood")}</h2>
+              </div>
+            </div>
+            <div className="mood-grid">
+              {[
+                ["грустно", "sad", "☾"],
+                ["весело", "happy", "☀"],
+                ["в дороге", "road trip", "↗"],
+                ["на тренировке", "workout", "ϟ"],
+                ["спокойно", "calm", "≈"],
+                ["для работы", "focus", "◎"],
+              ].map((row) => (
+                <button
+                  key={row[0]}
+                  onClick={() => search(t(row[0], row[1]), "tracks")}
+                >
+                  <span>{row[2]}</span>
+                  {t(row[0], row[1])}
+                </button>
+              ))}
+            </div>
+            <div className="search-tips">
+              {[
+                ["Phonk", "phonk"],
+                ["Ambient", "ambient"],
+                ["Hip-hop", "hip hop"],
+                ["Lo-fi", "lofi"],
+                ["Rock", "rock"],
+                ["Electronic", "electronic"],
+              ].map(([label, value]) => (
+                <button
+                  key={value}
+                  onClick={() => search(label, "tracks")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
         </>
       ) : (
         <>
+          <div className="result-summary">
+            <span>{t("Результаты поиска", "Search results")}</span>
+            <strong>{query}</strong>
+          </div>
           <Status error={result.error} loading={result.loading} />
           {kind === "users" ? (
             <UserList users={(result.value as User[]) || []} />
@@ -347,12 +603,19 @@ export function Library() {
   const matches = (title: string) =>
     title.toLocaleLowerCase().includes(filter.toLocaleLowerCase());
   const selected = folder ? cloud.folders[folder] : null;
+  const visibleTracks = (tab === "likes" ? likes : recent).filter((v) =>
+    matches(v.title + " " + artist(v)),
+  );
+  const shelfCover = visibleTracks[0];
   return (
     <>
-      <div className="page-heading">
-        <h1>{t("Моя музыка", "Your library")}</h1>
+      <div className="page-heading library-heading">
+        <div>
+          <p className="eyebrow">VEIRUNE / LIBRARY</p>
+          <h1>{t("Моя музыка", "Your library")}</h1>
+        </div>
         <button
-          className="icon-button"
+          className="icon-button accent-button"
           aria-label={t("Добавить", "Add")}
           onClick={() =>
             tab === "smart" ? setSmartEditor("") : setCreate(true)
@@ -361,13 +624,64 @@ export function Library() {
           <Plus />
         </button>
       </div>
-      <input
-        className="filter-input"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        placeholder={t("Найти в библиотеке", "Search your library")}
-      />
-      <div className="chips">
+      <div className="library-quick">
+        <button
+          className="library-quick-tile tile-likes"
+          onClick={() => {
+            setTab("likes");
+            useApp.setState({ libraryTab: "likes" });
+            setFolder(null);
+          }}
+        >
+          <span className="quick-icon">
+            <Heart size={19} fill="currentColor" />
+          </span>
+          <strong>{t("Любимое", "Liked")}</strong>
+          <small>{likes.length}</small>
+        </button>
+        <button
+          className="library-quick-tile tile-history"
+          onClick={() => {
+            setTab("history");
+            useApp.setState({ libraryTab: "history" });
+            setFolder(null);
+          }}
+        >
+          <span className="quick-icon">
+            <History size={19} />
+          </span>
+          <strong>{t("История", "History")}</strong>
+          <small>{recent.length}</small>
+        </button>
+        <button className="library-quick-tile tile-offline" onClick={() => go("offline")}>
+          <span className="quick-icon">
+            <Download size={19} />
+          </span>
+          <strong>{t("Офлайн", "Offline")}</strong>
+          <small>{t("Скачано", "Saved")}</small>
+        </button>
+      </div>
+      <label className="library-search">
+        <Search size={18} />
+        <input
+          className="filter-input"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder={t("Найти в библиотеке", "Search your library")}
+          aria-label={t("Найти в библиотеке", "Search your library")}
+        />
+        {filter && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("Очистить", "Clear")}
+            onClick={() => setFilter("")}
+          >
+            <X size={16} />
+          </button>
+        )}
+      </label>
+      <div className="chips library-tabs scroll-chips">
         {[
           ["likes", "Лайки", "Likes"],
           ["playlists", "Плейлисты", "Playlists"],
@@ -390,11 +704,61 @@ export function Library() {
         ))}
       </div>
       {tab === "likes" || tab === "history" ? (
-        <TrackList
-          tracks={(tab === "likes" ? likes : recent).filter((v) =>
-            matches(v.title + " " + artist(v)),
-          )}
-        />
+        visibleTracks.length ? (
+          <>
+            <div className={"shelf-hero " + tab}>
+              <div className="shelf-hero-art">
+                <RemoteImage
+                  src={
+                    shelfCover?.artwork_url || shelfCover?.artwork?.["500x500"]
+                  }
+                  pixels={500}
+                />
+              </div>
+              <div className="shelf-hero-copy">
+                <span className="section-kicker">
+                  {tab === "likes"
+                    ? t("КОЛЛЕКЦИЯ", "COLLECTION")
+                    : t("ИСТОРИЯ", "HISTORY")}
+                </span>
+                <h2>
+                  {tab === "likes"
+                    ? t("Любимые треки", "Liked tracks")
+                    : t("Недавно слушали", "Recently played")}
+                </h2>
+                <small>
+                  {visibleTracks.length} {t("треков", "tracks")}
+                </small>
+                <div className="shelf-hero-actions">
+                  <button
+                    className="primary"
+                    onClick={() => void run(() => play(visibleTracks))}
+                  >
+                    <Play size={17} fill="currentColor" />
+                    {t("Слушать", "Play")}
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={t("Перемешать", "Shuffle")}
+                    onClick={() =>
+                      void run(async () => {
+                        await play(visibleTracks);
+                        await control("shuffle");
+                      })
+                    }
+                  >
+                    <Shuffle size={18} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <TrackList tracks={visibleTracks} />
+          </>
+        ) : (
+          <Empty>
+            {t("Здесь пока пусто", "Nothing here yet")}
+          </Empty>
+        )
       ) : tab === "folders" ? (
         <>
           {selected ? (
@@ -853,18 +1217,36 @@ export function ArtistPage() {
 export function Profile() {
   const t = useText();
   const me = useApp((s) => s.me);
-  const items = [
-    ["following", Users, "Подписки", "Following"],
-    ["dislikes", ThumbsDown, "Дизлайки", "Dislikes"],
-    ["statistics", BarChart3, "Моя статистика", "My statistics"],
-    ["leaderboard", Trophy, "Лидерборд", "Leaderboard"],
-    ["offline", Download, "Офлайн", "Offline"],
-    ["imports", Music2, "Импорт музыки", "Import music"],
-    ["settings", Settings, "Настройки", "Settings"],
+  const likes = useApp((s) => s.likes),
+    lists = useApp((s) => s.playlists);
+  const groups = [
+    [
+      t("Музыка", "Music"),
+      [
+        ["following", Users, "Подписки", "Following"],
+        ["offline", Download, "Офлайн", "Offline"],
+        ["imports", Music2, "Импорт музыки", "Import music"],
+        ["dislikes", ThumbsDown, "Дизлайки", "Dislikes"],
+      ],
+    ],
+    [
+      t("Активность", "Activity"),
+      [
+        ["statistics", BarChart3, "Моя статистика", "My statistics"],
+        ["leaderboard", Trophy, "Лидерборд", "Leaderboard"],
+      ],
+    ],
   ] as const;
   return (
     <>
       <div className="profile-hero">
+        <button
+          className="profile-settings"
+          aria-label={t("Настройки", "Settings")}
+          onClick={() => go("settings")}
+        >
+          <Settings size={19} />
+        </button>
         <RemoteImage
           src={me?.avatar_url}
           className="profile-cover"
@@ -872,8 +1254,23 @@ export function Profile() {
         />
         <p className="eyebrow">YOUR VEIRUNE</p>
         <h1>{me?.username}</h1>
+        <p className="profile-handle">@{me?.username}</p>
+        <div className="profile-stats">
+          <div>
+            <strong>{me?.followers_count ?? "—"}</strong>
+            <span>{t("подписчиков", "followers")}</span>
+          </div>
+          <div>
+            <strong>{likes.length}</strong>
+            <span>{t("лайков", "likes")}</span>
+          </div>
+          <div>
+            <strong>{lists.length}</strong>
+            <span>{t("плейлистов", "playlists")}</span>
+          </div>
+        </div>
       </div>
-      <div className="menu-list profile-menu">
+      <div className="profile-menu">
         {me && (
           <button onClick={() => go("artist", me)}>
             <Users />
@@ -881,18 +1278,26 @@ export function Profile() {
             <ArrowRight size={18} />
           </button>
         )}
-        {items.map(([page, Icon, ru, en]) => (
-          <button key={page} onClick={() => go(page)}>
-            <Icon />
-            {t(ru, en)}
-            <ArrowRight size={18} />
-          </button>
+        {groups.map(([label, rows]) => (
+          <div className="profile-group" key={label}>
+            <span className="menu-label">{label}</span>
+            {rows.map(([page, Icon, ru, en]) => (
+              <button key={page} onClick={() => go(page)}>
+                <Icon />
+                {t(ru, en)}
+                <ArrowRight size={18} />
+              </button>
+            ))}
+          </div>
         ))}
-        <button className="danger" onClick={() => void run(signOut)}>
-          <LogOut />
-          {t("Выйти", "Sign out")}
-        </button>
       </div>
+      <button
+        className="profile-signout"
+        onClick={() => void run(signOut)}
+      >
+        <LogOut size={18} />
+        {t("Выйти из аккаунта", "Sign out")}
+      </button>
     </>
   );
 }

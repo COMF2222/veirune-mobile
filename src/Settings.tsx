@@ -8,10 +8,9 @@ import { request } from "./client";
 import { useCloud, change, setPreference, syncCloud } from "./cloud";
 import { useApp, notify, run } from "./state";
 import { nativePlatform, supportsAudioEffects } from "./native";
-import { Sheet, InputDialog, useResource, useText } from "./ui";
+import { RemoteImage, Sheet, InputDialog, useResource, useText } from "./ui";
 import { saveWallpaper, useWallpaper } from "./wallpaper";
 import { WallpaperEditor } from "./WallpaperEditor";
-import { EditorManagement } from "./Community";
 import { validateBackup } from "./backup";
 import { UpdateSettings } from "./UpdateUI";
 const colours = [
@@ -123,6 +122,7 @@ function Range({
 }
 export function Settings() {
   const t = useText();
+  const me = useApp((s) => s.me);
   const cloud = useCloud((s) => s.cloud),
     status = useCloud((s) => s.status);
   const prefs = cloud.preferences;
@@ -147,13 +147,21 @@ export function Settings() {
     genres: [],
   };
   return (
-    <>
-      <h1>{t("Настройки", "Settings")}</h1>
-      <section className="settings-card">
-        <h2>{t("Аккаунт", "Account")}</h2>
-        <div className="setting-row">
+    <div className="settings-page">
+      <div className="settings-top">
+        <p className="eyebrow">VEIRUNE / SETTINGS</p>
+        <h1>{t("Настройки", "Settings")}</h1>
+      </div>
+      <section className="settings-card account-card">
+        <h2>{t("Профиль", "Profile")}</h2>
+        <div className="setting-row account-row">
+          <RemoteImage
+            src={me?.avatar_url}
+            className="settings-avatar"
+            pixels={200}
+          />
           <span>
-            <strong>{useApp((s) => s.me?.username)}</strong>
+            <strong>{me?.username}</strong>
             <small>
               {status === "synced"
                 ? t("Данные синхронизированы", "Data synced")
@@ -197,13 +205,13 @@ export function Settings() {
         </div>
       </section>
       <AppIconPicker english={prefs.language === "English"} />
-      <EditorManagement />
       <section className="settings-card">
         <h2>{t("Главная", "Home")}</h2>
         <Toggle
-          label={t(
-            "Показывать популярное и выбор редакции",
-            "Show popular music and editors’ picks",
+          label={t("Показывать популярное", "Show popular music")}
+          description={t(
+            "Треки, которые чаще всего слушают в Veirune",
+            "Tracks that people listen to most on Veirune",
           )}
           checked={prefs.show_community !== false}
           onChange={(v) => save("show_community", v)}
@@ -318,6 +326,15 @@ export function Settings() {
           {wallpaper && (
             <button onClick={() => setWallpaperEdit({ file: null })}>
               {t("Настроить фон", "Adjust wallpaper")}
+            </button>
+          )}
+          {wallpaper && (
+            <button
+              onClick={() =>
+                window.dispatchEvent(new Event("veirune:wallpaper-only"))
+              }
+            >
+              {t("Только фон", "Wallpaper only")}
             </button>
           )}
           {wallpaper && (
@@ -608,7 +625,7 @@ export function Settings() {
           onClose={() => setWallpaperEdit(null)}
         />
       )}
-    </>
+    </div>
   );
 }
 

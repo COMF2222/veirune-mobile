@@ -4,6 +4,8 @@ import { mobileTheme } from "./mobileTheme";
 import { PhonePairing } from "./PhonePairing";
 import { TrackPage } from "./TrackPage";
 import { ShareMusic } from "./ShareMusic";
+import { ListenSync } from "./ListenSync";
+import { useChat } from "./chatStore";
 import { UpdateNotice, UpdateSheet } from "./UpdateUI";
 import { useUpdateChecks } from "./updates";
 import { App as NativeApp } from "@capacitor/app";
@@ -108,19 +110,36 @@ export default function App() {
   useEffect(() => {
     void boot();
     void loadWallpaper().catch(() => {});
-    const player = setInterval(() => {
-        if (!document.hidden && useApp.getState().me)
-          void refreshPlayer().catch(() => {});
-      }, 500),
-      sync = setInterval(() => {
-        if (!document.hidden) void syncCloud();
-      }, 30000);
+    let disposed = false;
+    let playerTimer: ReturnType<typeof setTimeout> | undefined;
+    const pollPlayer = () => {
+      if (disposed) return;
+      const state = usePlayer.getState().state;
+      if (!document.hidden && useApp.getState().me)
+        void refreshPlayer().catch(() => {});
+      const delay =
+        state.loading ? 250 : state.playing ? 400 : document.hidden ? 2000 : 1200;
+      playerTimer = setTimeout(pollPlayer, delay);
+    };
+    playerTimer = setTimeout(pollPlayer, 200);
+    const sync = setInterval(() => {
+      if (!document.hidden) void syncCloud();
+    }, 30000);
+    const reconnect = () => {
+      invalidateRequests();
+      if (useApp.getState().me) {
+        void refreshPlayer().catch(() => {});
+        void syncCloud();
+      }
+    };
+    const visibility = () => {
+      if (!document.hidden) reconnect();
+    };
+    window.addEventListener("online", reconnect);
+    document.addEventListener("visibilitychange", visibility);
     const state = nativePlatform
       ? NativeApp.addListener("appStateChange", ({ isActive }) => {
-          if (isActive && useApp.getState().me) {
-            void refreshPlayer().catch(() => {});
-            void syncCloud();
-          }
+          if (isActive) reconnect();
         })
       : null;
     const back = nativePlatform
@@ -134,17 +153,55 @@ export default function App() {
           }
           if (usePlayer.getState().expanded)
             usePlayer.setState({ expanded: false });
+          else if (
+            useApp.getState().page === "messages" &&
+            useChat.getState().thread
+          )
+            useChat.getState().closeThread();
           else if (useApp.getState().page !== "home") goBack();
           else void NativeApp.minimizeApp();
         })
       : null;
     return () => {
-      clearInterval(player);
+      disposed = true;
+      if (playerTimer) clearTimeout(playerTimer);
       clearInterval(sync);
+      window.removeEventListener("online", reconnect);
+      document.removeEventListener("visibilitychange", visibility);
       void state?.then((v) => v.remove());
       void back?.then((v) => v.remove());
     };
   }, []);
+  useEffect(() => {
+    const enter = () => setBackgroundOnly(true);
+    window.addEventListener("veirune:wallpaper-only", enter);
+    return () => window.removeEventListener("veirune:wallpaper-only", enter);
+  }, []);
+  useEffect(() => {
+    if (!nativePlatform) return;
+    const openInvite = (url?: string | null) => {
+      if (!url) return;
+      const match =
+        url.match(/^veirune:\/\/join\/([a-zA-Z0-9]{10})/i) ||
+        url.match(/[?&](?:invite|join)=([a-zA-Z0-9]{10})/i);
+      if (!match) return;
+      useChat.setState({ thread: null, inviteCode: match[1].toUpperCase() });
+      go("messages", null, true);
+    };
+    const subscription = NativeApp.addListener("appUrlOpen", ({ url }) =>
+      openInvite(url),
+    );
+    void NativeApp.getLaunchUrl()
+      .then((result) => openInvite(result?.url))
+      .catch(() => {});
+    return () => {
+      void subscription.then((handle) => handle.remove());
+    };
+  }, []);
+  useEffect(() => {
+    if (me?.id) useChat.getState().setOwner(me.id);
+    else if (!connecting) useChat.getState().reset();
+  }, [me?.id, connecting]);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = prefs.language === "English" ? "en" : "ru";
@@ -157,12 +214,15 @@ export default function App() {
     const theme = mobileTheme(prefs, root.dataset.theme === "light");
     for (const [key, value] of Object.entries(theme.vars))
       root.style.setProperty(key, value);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", `rgb(${theme.vars["--bg-rgb"]})`);
   }, [prefs, systemLight]);
   const nav = [
     ["home", HomeIcon, "Главная", "Home"],
     ["search", SearchIcon, "Поиск", "Search"],
-    ["library", LibraryIcon, "Музыка", "Library"],
-    ["messages", MessageCircle, "Чаты", "Chats"],
+    ["library", LibraryIcon, "Моя музыка", "Library"],
+    ["messages", MessageCircle, "Сообщения", "Messages"],
     ["profile", UserRound, "Профиль", "Profile"],
   ] as const;
   const subpage = !nav.some((row) => row[0] === page);
@@ -203,61 +263,74 @@ export default function App() {
         </button>
       ) : connecting && !me ? (
         <div className="login-screen">
-          <img src={appIcon} alt="Veirune" />
+          <div className="login-glow" aria-hidden="true" />
+          <div className="login-logo">
+            <img src={appIcon} alt="Veirune" />
+          </div>
           <h1>Veirune</h1>
-          <span className="spinner" />
+          <span className="spinner login-spinner" />
         </div>
       ) : !me ? (
         <div className="login-screen">
-          <img src={appIcon} alt="" />
+          <div className="login-glow" aria-hidden="true" />
+          <div className="login-logo">
+            <img src={appIcon} alt="" />
+          </div>
           <p className="eyebrow">YOUR MUSIC, EVERYWHERE</p>
           <h1>Veirune</h1>
-          <p>
+          <p className="login-subtitle">
             {t(
               "Твоя музыка SoundCloud. Теперь с тобой.",
               "Your SoundCloud music. Now with you.",
             )}
           </p>
-          <button
-            className="primary"
-            disabled={!nativePlatform || connecting}
-            onClick={() => void signIn()}
-          >
-            {connecting
-              ? t("Подключаемся…", "Connecting…")
-              : t("Войти через SoundCloud", "Sign in with SoundCloud")}
-          </button>
-          <small>
+          <div className="login-actions">
+            <button
+              className="primary"
+              disabled={!nativePlatform || connecting}
+              onClick={() => void signIn()}
+            >
+              {connecting
+                ? t("Подключаемся…", "Connecting…")
+                : t("Войти через SoundCloud", "Sign in with SoundCloud")}
+            </button>
+            {nativePlatform && (
+              <button
+                className="login-secondary"
+                disabled={connecting || pairBusy}
+                onClick={() => {
+                  setPairBusy(true);
+                  void run(async () => {
+                    setPairing(await native.pairingStart());
+                  }).finally(() => setPairBusy(false));
+                }}
+              >
+                {pairBusy
+                  ? t("Получаем код…", "Creating code…")
+                  : t("Подключить с ПК", "Connect with PC")}
+              </button>
+            )}
+            {!nativePlatform && (
+              <a className="login-preview-link" href="?demo=1">
+                {t("Посмотреть интерфейс", "Preview the interface")}
+              </a>
+            )}
+          </div>
+          <small className="login-note">
             {t(
               "Лайки, плейлисты и настройки подхватятся из твоего аккаунта.",
               "Your likes, playlists and settings will follow you.",
             )}
           </small>
-          {nativePlatform && (
-            <button
-              disabled={connecting || pairBusy}
-              onClick={() => {
-                setPairBusy(true);
-                void run(async () => {
-                  setPairing(await native.pairingStart());
-                }).finally(() => setPairBusy(false));
-              }}
-            >
-              {pairBusy
-                ? t("Получаем код…", "Creating code…")
-                : t("Подключить с ПК", "Connect with PC")}
-            </button>
-          )}
-          {!nativePlatform && (
-            <a href="?demo=1">
-              {t("Посмотреть интерфейс", "Preview the interface")}
-            </a>
-          )}
         </div>
       ) : (
-        <div className="app-shell">
-          <header className="app-header">
-            {subpage ? (
+        <div
+          className={`app-shell ${subpage ? "has-subpage" : "is-tab"}`}
+          data-page={page}
+        >
+          {!wallpaper.url && <div className="app-ambient" aria-hidden="true" />}
+          {subpage && (
+            <header className="app-header subpage-header">
               <button
                 className="icon-button"
                 aria-label={t("Назад", "Back")}
@@ -265,32 +338,21 @@ export default function App() {
               >
                 <ArrowLeft />
               </button>
-            ) : (
               <button
-                className="brand"
-                onClick={() => {
-                  if (wallpaper.url) setBackgroundOnly(true);
-                  else go("home");
-                }}
+                className="icon-button refresh"
+                aria-label={t("Обновить данные", "Refresh")}
+                onClick={() =>
+                  void run(async () => {
+                    invalidateRequests();
+                    await refreshLibrary();
+                    await syncCloud();
+                  })
+                }
               >
-                <img src={appIcon} alt="" />
-                veirune
+                <RefreshCw size={18} />
               </button>
-            )}
-            <button
-              className="icon-button refresh"
-              aria-label={t("Обновить данные", "Refresh")}
-              onClick={() =>
-                void run(async () => {
-                  await syncCloud();
-                  invalidateRequests();
-                  await refreshLibrary();
-                })
-              }
-            >
-              <RefreshCw size={18} />
-            </button>
-          </header>
+            </header>
+          )}
           {syncStatus === "offline" && (
             <div className="connection-banner" role="status">
               {t(
@@ -299,7 +361,7 @@ export default function App() {
               )}
             </div>
           )}
-          <main key={`${page}:${detailId || 0}`}>
+          <main key={`${page}:${detailId || 0}`} className={`page-${page}`}>
             <UpdateNotice />
             {page === "home" ? (
               <Home />
@@ -335,6 +397,7 @@ export default function App() {
               <Imports />
             ) : null}
           </main>
+          <ListenSync />
           <MiniPlayer />
           <nav className="bottom-nav" aria-label={t("Навигация", "Navigation")}>
             {nav.map(([target, Icon, ru, en]) => (
@@ -343,8 +406,10 @@ export default function App() {
                 aria-current={page === target ? "page" : undefined}
                 onClick={() => go(target, null, true)}
               >
-                <Icon size={22} />
-                <span>{t(ru, en)}</span>
+                <span className="nav-icon">
+                  <Icon size={22} />
+                </span>
+                <span className="nav-label">{t(ru, en)}</span>
               </button>
             ))}
           </nav>

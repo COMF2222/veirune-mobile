@@ -3,6 +3,8 @@ import { Preferences as Storage } from "@capacitor/preferences";
 import { native, nativePlatform, preview, server } from "./native";
 import { api, setRequestAccount } from "./client";
 import { activateCloud, resetCloud, syncCloud } from "./cloud";
+import { useChat } from "./chatStore";
+import { clearRoomStorage } from "./roomCache";
 import type { Track, Playlist, User } from "./types";
 import { pushPage, popPage, type NavigationEntry } from "./navigation";
 export type Page =
@@ -222,22 +224,34 @@ export async function signOut() {
     page: "home",
     detail: null,
     navigation: [],
-    searchQuery: "",
-    libraryTab: "likes",
-    shareRequest: null,
+  searchQuery: "",
+  libraryTab: "likes",
+  shareRequest: null,
   });
+  useChat.getState().reset();
+  clearRoomStorage();
 }
 export async function toggleLike(track: Track) {
-  const liked = useApp.getState().likes.some((t) => t.id === track.id);
-  await api.like(track.id, !liked);
-  useApp.setState((s) => ({
-    likes: liked
-      ? s.likes.filter((t) => t.id !== track.id)
-      : [track, ...s.likes],
-  }));
+  const before = useApp.getState().likes;
+  const liked = before.some((t) => t.id === track.id);
+  const optimistic = liked
+    ? before.filter((t) => t.id !== track.id)
+    : [track, ...before.filter((t) => t.id !== track.id)];
+  useApp.setState({ likes: optimistic });
+  try {
+    await api.like(track.id, !liked);
+  } catch (cause) {
+    if (useApp.getState().likes === optimistic)
+      useApp.setState({ likes: before });
+    throw cause;
+  }
   if (!liked) {
-    const { change, dislike } = await import("./cloud");
-    await change("likedAt", String(track.id), Math.floor(Date.now() / 1000));
-    await dislike(track, false);
+    try {
+      const { change, dislike } = await import("./cloud");
+      await change("likedAt", String(track.id), Math.floor(Date.now() / 1000));
+      await dislike(track, false);
+    } catch {
+      /* The SoundCloud like succeeded; local metadata can retry later. */
+    }
   }
 }

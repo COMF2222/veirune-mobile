@@ -1,9 +1,7 @@
 import { lockPageScroll } from "./modalScroll";
 import { usePlayerSwipe } from "./usePlayerSwipe";
-import { StationButton } from "./StationButton";
-import { EditorialButton } from "./Community";
 import { openTrack, openTrackArtist } from "./musicNavigation";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -17,10 +15,18 @@ import {
   Repeat,
   Timer,
   SlidersHorizontal,
+  Trash2,
+  AudioLines,
+  MessageCircle,
+  MoreHorizontal,
+  Disc3,
+  Radio,
+  Headphones,
 } from "lucide-react";
-import { usePlayer, control, play } from "./player";
+import { usePlayer, control, play, startStation } from "./player";
+import { useChat } from "./chatStore";
 import { useCloud, setPreference } from "./cloud";
-import { useApp, go, run, toggleLike } from "./state";
+import { useApp, run, toggleLike, notify } from "./state";
 import { api, request } from "./client";
 import { native, supportsAudioEffects } from "./native";
 import { artist, type LyricsRecord, type Track } from "./types";
@@ -36,10 +42,32 @@ import {
   useResource,
   useText,
 } from "./ui";
+async function sharedControl(
+  action: "next" | "seek",
+  extra: Record<string, unknown> = {},
+) {
+  const groupId = useChat.getState().listenGroupId;
+  if (!groupId) return false;
+  await api.chat(`groups/${groupId}/listen/playback`, "POST", {
+    action,
+    ...extra,
+  });
+  return true;
+}
+async function nextTrack() {
+  if (!(await sharedControl("next"))) await control("next");
+}
+async function previousTrack() {
+  if (useChat.getState().listenGroupId) {
+    await sharedControl("seek", { positionMs: 0 });
+    await control("seek", 0);
+  } else await control("previous");
+}
 export function MiniPlayer() {
   const t = useText();
   const state = usePlayer((s) => s.state),
     expanded = usePlayer((s) => s.expanded);
+  const listenGroupId = useChat((s) => s.listenGroupId);
   const track = state.queue[state.index];
   const swipe = usePlayerSwipe(
     track?.id,
@@ -57,22 +85,23 @@ export function MiniPlayer() {
         aria-label={t("Открыть плеер", "Open player")}
         onClick={() => usePlayer.setState({ expanded: true })}
       >
-        <RemoteImage src={track.artwork_url} className="artwork" />
-        <span>
+        <RemoteImage
+          src={track.artwork_url || track.artwork?.["500x500"]}
+          className="artwork"
+          pixels={200}
+        />
+        <span className="mini-copy">
           <strong>{track.title}</strong>
-          <small>{artist(track)}</small>
+          <small>
+            {listenGroupId && <Headphones size={11} className="mini-room-icon" />}
+            {listenGroupId
+              ? `${t("Вместе", "Together")} · ${artist(track)}`
+              : artist(track)}
+          </small>
         </span>
       </button>
-      <EditorialButton id={track.id} compact />
       <button
-        className="icon-button"
-        aria-label={t("Поделиться", "Share")}
-        onClick={() => void run(() => share(track))}
-      >
-        <Share2 size={18} />
-      </button>
-      <button
-        className="icon-button"
+        className="icon-button mini-play"
         aria-label={state.playing ? t("Пауза", "Pause") : t("Играть", "Play")}
         onClick={() => void run(() => control("toggle"))}
       >
@@ -85,9 +114,9 @@ export function MiniPlayer() {
         )}
       </button>
       <button
-        className="icon-button"
+        className="icon-button mini-next"
         aria-label={t("Следующий", "Next")}
-        onClick={() => void run(() => control("next"))}
+        onClick={() => void run(nextTrack)}
       >
         <SkipForward size={20} fill="currentColor" />
       </button>
@@ -111,11 +140,18 @@ export function FullPlayer() {
         control(action === "previous" ? "previous_track" : action),
       ),
   );
-  const [tab, setTab] = useState("cover"),
+  const [tab, setTab] = useState<"cover" | "lyrics" | "queue" | "comments">(
+      "cover",
+    ),
     [settings, setSettings] = useState(false),
-    [sleep, setSleep] = useState(false);
+    [sleep, setSleep] = useState(false),
+    [more, setMore] = useState(false),
+    [drag, setDrag] = useState(0);
+  const dragStart = useRef<{ y: number; at: number } | null>(null);
   const liked = useApp((s) => s.likes.some((v) => v.id === track?.id));
+  const listenGroupId = useChat((s) => s.listenGroupId);
   const [seek, setSeek] = useState<number | null>(null);
+  const close = () => usePlayer.setState({ expanded: false });
   useEffect(() => {
     if (!track) {
       usePlayer.setState({ expanded: false });
@@ -168,22 +204,66 @@ export function FullPlayer() {
     };
   }, [Boolean(track)]);
   if (!track) return null;
+  const cover = track.artwork_url || track.artwork?.["500x500"];
+  const dock: {
+    key: "cover" | "lyrics" | "queue" | "comments";
+    icon: typeof Disc3;
+    ru: string;
+    en: string;
+  }[] = [
+    { key: "cover", icon: Disc3, ru: "Плеер", en: "Player" },
+    { key: "lyrics", icon: AudioLines, ru: "Текст", en: "Lyrics" },
+    { key: "queue", icon: ListMusic, ru: "Очередь", en: "Queue" },
+    { key: "comments", icon: MessageCircle, ru: "Комменты", en: "Comments" },
+  ];
   return (
     <div
-      className="full-player"
+      className={`full-player ${drag > 0 ? "dragging" : ""}`}
+      style={drag > 0 ? { transform: `translate3d(0, ${drag}px, 0)` } : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={t("Плеер", "Player")}
     >
-      <header>
+      <div className="full-player-backdrop" aria-hidden="true">
+        <RemoteImage src={cover} className="player-backdrop-art" pixels={200} />
+        <div className="player-backdrop-shade" />
+      </div>
+      <div className="player-grabber" aria-hidden="true" />
+      <header
+        onPointerDown={(event) => {
+          if ((event.target as Element).closest("button")) return;
+          dragStart.current = { y: event.clientY, at: performance.now() };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!dragStart.current) return;
+          setDrag(Math.max(0, event.clientY - dragStart.current.y));
+        }}
+        onPointerUp={(event) => {
+          const start = dragStart.current;
+          if (!start) return;
+          dragStart.current = null;
+          const dy = Math.max(0, event.clientY - start.y);
+          const elapsed = Math.max(1, performance.now() - start.at);
+          if (dy > 110 || (dy > 36 && dy / elapsed > 0.45)) close();
+          setDrag(0);
+        }}
+        onPointerCancel={() => {
+          dragStart.current = null;
+          setDrag(0);
+        }}
+      >
         <button
           className="icon-button"
           aria-label={t("Свернуть плеер", "Close player")}
-          onClick={() => usePlayer.setState({ expanded: false })}
+          onClick={close}
         >
           <ChevronDown />
         </button>
-        <span className="eyebrow">NOW PLAYING</span>
+        <div className="player-header-copy">
+          <span className="eyebrow">{t("СЕЙЧАС ИГРАЕТ", "NOW PLAYING")}</span>
+          <small>{t("Свайп вниз — свернуть", "Swipe down to close")}</small>
+        </div>
         <button
           className="icon-button"
           aria-label={t("Поделиться", "Share")}
@@ -192,30 +272,41 @@ export function FullPlayer() {
           <Share2 />
         </button>
       </header>
-      <div className="player-tabs chips">
-        {[
-          ["cover", "Плеер", "Player"],
-          ["lyrics", "Текст", "Lyrics"],
-          ["comments", "Комментарии", "Comments"],
-        ].map((row) => (
-          <button
-            key={row[0]}
-            aria-pressed={tab === row[0]}
-            onClick={() => setTab(row[0])}
-          >
-            {t(row[1], row[2])}
-          </button>
-        ))}
-      </div>
       <div className="player-content" {...swipe}>
         {tab === "cover" ? (
-          <RemoteImage
-            src={track.artwork_url || track.artwork?.["500x500"]}
-            className="player-cover"
-            pixels={1080}
-          />
+          <div className="player-cover-wrap">
+            <RemoteImage
+              src={cover}
+              className="player-cover"
+              pixels={1080}
+            />
+          </div>
         ) : tab === "lyrics" ? (
           <Lyrics track={track} />
+        ) : tab === "queue" ? (
+          <div className="player-queue">
+            <div className="player-queue-head">
+              <span className="section-kicker">
+                {t("СЕЙЧАС В ОЧЕРЕДИ", "UP NEXT")}
+              </span>
+              <small>
+                {state.queue.length} {t("треков", "tracks")}
+              </small>
+            </div>
+            {state.queue.length ? (
+              <TrackList
+                tracks={state.queue}
+                onPlay={(index) => {
+                  void run(() => control("jump", undefined, index));
+                  setTab("cover");
+                }}
+              />
+            ) : (
+              <Empty>
+                {t("Очередь пока пуста", "The queue is empty")}
+              </Empty>
+            )}
+          </div>
         ) : (
           <Comments track={track} />
         )}
@@ -243,6 +334,7 @@ export function FullPlayer() {
           <button
             className={"icon-button " + (liked ? "liked" : "")}
             aria-label={t("Нравится", "Like")}
+            aria-pressed={liked}
             onClick={() => void run(() => toggleLike(track))}
           >
             <Heart fill={liked ? "currentColor" : "none"} />
@@ -257,11 +349,21 @@ export function FullPlayer() {
             value={seek ?? state.positionMs}
             onChange={(e) => setSeek(Number(e.target.value))}
             onPointerUp={() => {
-              if (seek !== null) void run(() => control("seek", seek));
+              if (seek !== null)
+                void run(async () => {
+                  if (await sharedControl("seek", { positionMs: seek }))
+                    await control("seek", seek);
+                  else await control("seek", seek);
+                });
               setSeek(null);
             }}
             onKeyUp={() => {
-              if (seek !== null) void run(() => control("seek", seek));
+              if (seek !== null)
+                void run(async () => {
+                  if (await sharedControl("seek", { positionMs: seek }))
+                    await control("seek", seek);
+                  else await control("seek", seek);
+                });
               setSeek(null);
             }}
           />
@@ -274,6 +376,7 @@ export function FullPlayer() {
           <button
             className={"icon-button " + (state.shuffle ? "active" : "")}
             aria-label={t("Перемешать", "Shuffle")}
+            aria-pressed={state.shuffle}
             onClick={() => void run(() => control("shuffle"))}
           >
             <Shuffle size={21} />
@@ -281,7 +384,7 @@ export function FullPlayer() {
           <button
             className="icon-button"
             aria-label={t("Предыдущий", "Previous")}
-            onClick={() => void run(() => control("previous"))}
+            onClick={() => void run(previousTrack)}
           >
             <SkipBack fill="currentColor" size={28} />
           </button>
@@ -303,7 +406,7 @@ export function FullPlayer() {
           <button
             className="icon-button"
             aria-label={t("Следующий", "Next")}
-            onClick={() => void run(() => control("next"))}
+            onClick={() => void run(nextTrack)}
           >
             <SkipForward fill="currentColor" size={28} />
           </button>
@@ -316,36 +419,8 @@ export function FullPlayer() {
             {state.repeat === 1 && <sup>1</sup>}
           </button>
         </div>
-        <div className="player-tools">
-          <EditorialButton id={track.id} compact />
-          <StationButton kind="track" tracks={[track]} iconOnly />
-          <button
-            className="icon-button"
-            aria-label={t("Таймер сна", "Sleep timer")}
-            onClick={() => setSleep(true)}
-          >
-            <Timer />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={t("Настройки звука", "Sound settings")}
-            onClick={() => setSettings(true)}
-          >
-            <SlidersHorizontal />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={t("Очередь", "Queue")}
-            onClick={() => {
-              usePlayer.setState({ expanded: false });
-              go("queue");
-            }}
-          >
-            <ListMusic />
-          </button>
-        </div>
         {state.radioLoading && (
-          <p className="muted" role="status">
+          <p className="muted player-note" role="status">
             {t("Подбираем похожие треки…", "Finding similar tracks…")}
           </p>
         )}
@@ -365,7 +440,88 @@ export function FullPlayer() {
             )}
           </p>
         )}
+        <div
+          className="player-dock"
+          role="group"
+          aria-label={t("Разделы плеера", "Player sections")}
+        >
+          {dock.map(({ key, icon: Icon, ru, en }) => (
+            <button
+              key={key}
+              className={"player-dock-item " + (tab === key ? "active" : "")}
+              aria-pressed={tab === key}
+              onClick={() => setTab(key)}
+            >
+              <Icon size={20} />
+              <span>{t(ru, en)}</span>
+            </button>
+          ))}
+          <button
+            className="player-dock-item"
+            aria-label={t("Ещё", "More")}
+            onClick={() => setMore(true)}
+          >
+            <MoreHorizontal size={20} />
+            <span>{t("Ещё", "More")}</span>
+          </button>
+        </div>
       </div>
+      {more && (
+        <Sheet title={t("Ещё", "More")} onClose={() => setMore(false)}>
+          <div className="menu-list">
+            <button
+              onClick={() => {
+                setMore(false);
+                void run(() => startStation([track], "track"));
+              }}
+            >
+              <Radio />
+              {t("Волна по треку", "Track radio")}
+            </button>
+            {listenGroupId != null && (
+              <button
+                onClick={() => {
+                  setMore(false);
+                  void run(async () => {
+                    await api.chat(
+                      `groups/${listenGroupId}/listen/queue`,
+                      "POST",
+                      { trackId: track.id },
+                    );
+                    notify(
+                      t(
+                        "Трек добавлен в общую очередь",
+                        "Track added to shared queue",
+                      ),
+                    );
+                  });
+                }}
+              >
+                <Headphones />
+                {t("В общую очередь", "Add to shared queue")}
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setMore(false);
+                setSleep(true);
+              }}
+            >
+              <Timer />
+              {t("Таймер сна", "Sleep timer")}
+            </button>
+            <button
+              onClick={() => {
+                setMore(false);
+                setSettings(true);
+              }}
+            >
+              <SlidersHorizontal />
+              {t("Звук и эквалайзер", "Sound & equalizer")}
+            </button>
+          </div>
+        </Sheet>
+      )}
       {sleep && (
         <Sheet
           title={t("Таймер сна", "Sleep timer")}
@@ -442,7 +598,7 @@ export function FullPlayer() {
     </div>
   );
 }
-export function Lyrics({ track }: { track: Track }) {
+export const Lyrics = memo(function Lyrics({ track }: { track: Track }) {
   const t = useText();
   const position = usePlayer((s) => s.state.positionMs),
     duration = usePlayer((s) => s.state.durationMs);
@@ -509,8 +665,8 @@ export function Lyrics({ track }: { track: Track }) {
       )}
     </div>
   );
-}
-export function Comments({ track }: { track: Track }) {
+});
+export const Comments = memo(function Comments({ track }: { track: Track }) {
   const t = useText();
   const result = useResource(() => api.comments(track.id), [track.id]);
   const [text, setText] = useState("");
@@ -546,13 +702,21 @@ export function Comments({ track }: { track: Track }) {
       </form>
     </div>
   );
-}
+});
 export function Queue() {
   const t = useText(),
     state = usePlayer((s) => s.state);
   return (
     <>
-      <h1>{t("Очередь", "Queue")}</h1>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">VEIRUNE / QUEUE</p>
+          <h1>{t("Очередь", "Queue")}</h1>
+        </div>
+        <span className="queue-count">
+          {state.queue.length} {t("треков", "tracks")}
+        </span>
+      </div>
       {state.radioLoading && (
         <p role="status">
           {t("Подбираем похожие треки…", "Finding similar tracks…")}
@@ -570,29 +734,6 @@ export function Queue() {
         tracks={state.queue}
         onPlay={(index) => void run(() => control("jump", undefined, index))}
       />
-      <div className="queue-editor">
-        {state.queue.map((track, index) => (
-          <div key={`${track.id}-${index}`}>
-            <span>{index + 1}</span>
-            <strong>{track.title}</strong>
-            <button
-              disabled={index === 0}
-              onClick={() =>
-                void run(() => control("move", undefined, index, index - 1))
-              }
-            >
-              ↑
-            </button>
-            <button
-              onClick={() =>
-                void run(() => control("remove", undefined, index))
-              }
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
     </>
   );
 }
@@ -601,31 +742,59 @@ export function Offline() {
   const data = useResource(() => native.downloads(), []);
   return (
     <>
-      <h1>{t("Офлайн", "Offline")}</h1>
-      <p className="muted">
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">VEIRUNE / OFFLINE</p>
+          <h1>{t("Офлайн", "Offline")}</h1>
+        </div>
+      </div>
+      <p className="page-subtitle offline-subtitle">
         {t(
           "Сохранённая музыка играет без интернета.",
           "Saved music plays without an internet connection.",
         )}
       </p>
       <Status error={data.error} loading={data.loading} />
-      <TrackList tracks={data.value?.items.map((v) => v.track) || []} />
-      <div className="menu-list">
-        {data.value?.items.map((row) => (
-          <button
-            key={row.track.id}
-            onClick={() =>
-              void run(async () => {
-                await native.removeDownload({ id: row.track.id });
-                useApp.setState((s) => ({ revision: s.revision + 1 }));
-              })
-            }
-          >
-            {t("Удалить", "Remove")}: {row.track.title}
-            <small>{(row.bytes / 1048576).toFixed(1)} MiB</small>
-          </button>
-        ))}
-      </div>
+      {data.value?.items.length ? (
+        <div className="download-list">
+          {data.value.items.map((row) => (
+            <div className="download-row" key={row.track.id}>
+              <RemoteImage
+                src={row.track.artwork_url || row.track.artwork?.["500x500"]}
+                className="artwork"
+              />
+              <span>
+                <strong>{row.track.title}</strong>
+                <small>
+                  {artist(row.track)} · {(row.bytes / 1048576).toFixed(1)} MiB
+                </small>
+              </span>
+              <button
+                className="icon-button"
+                aria-label={`${t("Удалить", "Remove")}: ${row.track.title}`}
+                onClick={() =>
+                  void run(async () => {
+                    await native.removeDownload({ id: row.track.id });
+                    useApp.setState((s) => ({ revision: s.revision + 1 }));
+                  })
+                }
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        !data.loading &&
+        !data.error && (
+          <Empty>
+            {t(
+              "Здесь появятся треки, сохранённые для прослушивания без интернета.",
+              "Tracks saved for offline listening will appear here.",
+            )}
+          </Empty>
+        )
+      )}
     </>
   );
 }
