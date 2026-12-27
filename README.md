@@ -1,7 +1,7 @@
 # Veirune Mobile
 
-Android and iOS share the React/TypeScript interface and the existing Veirune
-backend. Android uses Media3 in a foreground media service; iOS uses AVFoundation.
+Veirune for Android uses React, TypeScript and the Veirune backend.
+Media3 runs in a foreground media service.
 Music, artwork, account data and SoundCloud API operations go through the server.
 The phone never contains the SoundCloud application secret.
 
@@ -37,16 +37,7 @@ from the sibling `fastcloud-backend` repository. Existing account data is retain
 See [the exact publication commands](docs/deployment.md). This signed Android APK is ready for real-device testing; it is not an already
 verified production release.
 
-iOS must be built and tested on a Mac with Xcode 26 or newer:
-
-```sh
-npm ci
-npm run sync
-npm run ios
-```
-
-Select your Apple development team and device in Xcode. Android verification does
-not establish iOS compatibility. See [architecture](docs/architecture.md) and
+See [architecture](docs/architecture.md) and
 [verification](docs/verification.md) for the current evidence and device checks.
 
 This repository has not been published automatically. Deployment and release are
@@ -54,13 +45,11 @@ performed by the owner.
 
 Google Play Services are not required. Android supports native background audio,
 headphone and notification controls, crossfade, EQ, normalization and offline files.
-The iOS source shares the interface and account contract, but EQ and normalization
-controls are hidden there until native support is implemented and verified.
 The checks workflow produces a debug APK; the separate release workflow publishes
 signed APKs and bilingual update metadata on version tags. The Android updater
 uses the backend relay, checks SHA-256, package identity and signing certificate,
 then opens Android's installer. Future versions preserve data when installed over
-the existing app. iOS updates use the App Store once a store release is configured.
+the existing app.
 See deployment.md for signing secrets and first-release commands.
 
 
@@ -68,7 +57,7 @@ The primary app icon is Moon (option 9). Appearance settings include twelve nati
 icon choices. Device icon selection is separate from portable account preferences.
 See [publication commands](docs/deployment.md) and [verification](docs/verification.md).
 The mobile wave uses listening, likes, skips and metadata; desktop CLAP embedding
-inference is not bundled on the phone. iOS EQ/normalization remain unavailable.
+inference is not bundled on the phone.
 Android source/build success does not substitute for an Honor playback test.
 
 Release staging checks the APK certificate against `android/release-certificate.sha256`.

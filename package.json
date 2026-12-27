@@ -8,9 +8,8 @@
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "build": "tsc --noEmit && vite build",
-    "sync": "npm run build && cap sync",
+    "sync": "npm run build && cap sync android",
     "android": "npm run sync && cap open android",
-    "ios": "npm run sync && cap open ios",
     "apk": "npm run sync && node tools/build-android.mjs"
   },
   "dependencies": {
@@ -19,7 +18,6 @@
     "@capacitor/browser": "8.0.5",
     "@capacitor/core": "8.5.3",
     "@capacitor/filesystem": "8.1.4",
-    "@capacitor/ios": "8.5.3",
     "@capacitor/preferences": "8.0.1",
     "@capacitor/share": "8.0.3",
     "fflate": "^0.8.2",

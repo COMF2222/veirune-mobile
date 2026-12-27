@@ -23,16 +23,11 @@ def bump(version, ru, en):
     package['version'] = version
     lock = json.loads((ROOT / 'package-lock.json').read_text())
     lock['version'] = lock['packages']['']['version'] = version
-    project_path = ROOT / 'ios/App/App.xcodeproj/project.pbxproj'
-    project = project_path.read_text()
-    project = re.sub(r'MARKETING_VERSION = [^;]+;', f'MARKETING_VERSION = {version};', project)
-    project = re.sub(r'CURRENT_PROJECT_VERSION = [^;]+;', f'CURRENT_PROJECT_VERSION = {build};', project)
     notes['releases'].insert(0, {'version': version,
         'ru': {'title': f'Veirune Mobile {version}', 'changes': ru},
         'en': {'title': f'Veirune Mobile {version}', 'changes': en}})
     for path, data in [(ROOT/'package.json', package), (ROOT/'package-lock.json', lock), (notes_path, notes)]:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    project_path.write_text(project)
     print(f'Prepared {version}, build {build}; nothing has been published')
 
 if __name__ == '__main__':
