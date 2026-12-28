@@ -23,7 +23,9 @@ import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-@CapacitorPlugin(name = "Fastcloud")
+@CapacitorPlugin(name = "Fastcloud", permissions = {
+  @com.getcapacitor.annotation.Permission(alias = "playbackCapture", strings = {android.Manifest.permission.RECORD_AUDIO})
+})
 @androidx.annotation.OptIn(
   markerClass = androidx.media3.common.util.UnstableApi.class
 )
@@ -36,6 +38,47 @@ public class FastcloudPlugin extends Plugin {
   private com.google.common.util.concurrent.ListenableFuture<MediaController> controllerFuture;
   private Gateway gateway;
   private MobileUpdater updater;
+  @PluginMethod
+  public void captureOutput(PluginCall call) {
+    if (android.os.Build.VERSION.SDK_INT < 29) { call.reject("unsupported"); return; }
+    if (!RecognitionService.begin(call)) { call.reject("busy"); return; }
+    if (getPermissionState("playbackCapture") != PermissionState.GRANTED) {
+      requestPermissionForAlias("playbackCapture", call, "requestProjection");
+    } else requestProjection(call);
+  }
+
+  @PluginMethod
+  public void cancelCapture(PluginCall call) {
+    if (android.os.Build.VERSION.SDK_INT >= 29) RecognitionService.cancel(call.getLong("id", 0L));
+    call.resolve();
+  }
+
+  @com.getcapacitor.annotation.PermissionCallback
+  private void requestProjection(PluginCall call) {
+    if (android.os.Build.VERSION.SDK_INT < 29 || !RecognitionService.pending(call)) return;
+    if (getPermissionState("playbackCapture") != PermissionState.GRANTED) {
+      RecognitionService.fail(call, "permission"); return;
+    }
+    try {
+      android.media.projection.MediaProjectionManager manager = getContext().getSystemService(android.media.projection.MediaProjectionManager.class);
+      startActivityForResult(call, manager.createScreenCaptureIntent(), "captureAllowed");
+    } catch (RuntimeException e) { RecognitionService.fail(call, "unsupported"); }
+  }
+
+  @com.getcapacitor.annotation.ActivityCallback
+  private void captureAllowed(PluginCall call, androidx.activity.result.ActivityResult result) {
+    if (android.os.Build.VERSION.SDK_INT < 29 || call == null || !RecognitionService.pending(call)) return;
+    if (result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null) {
+      RecognitionService.fail(call, "permission"); return;
+    }
+    try {
+      Intent intent = new Intent(getContext(), RecognitionService.class);
+      intent.putExtra("token", result.getData());
+      intent.putExtra("id", call.getLong("id", 0L).longValue());
+      getContext().startForegroundService(intent);
+    } catch (RuntimeException e) { RecognitionService.fail(call, "permission"); }
+  }
+
   private volatile boolean loginRunning = false;
 
   @Override

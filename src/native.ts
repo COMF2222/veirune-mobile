@@ -3,6 +3,8 @@ import type { PlayerState, Track, Listen } from "./types";
 import type { MobileUpdate } from "./updates";
 import { CURRENT_SERVER } from './serverMigration';
 export interface NativeBridge {
+  captureOutput(options: { id: number }): Promise<{ pcm: string }>;
+  cancelCapture(options: { id: number }): Promise<void>;
   appIcon(options: {
     id?: number;
   }): Promise<{ selected: number; supported: boolean; note?: string }>;

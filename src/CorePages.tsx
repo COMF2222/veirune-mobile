@@ -359,6 +359,7 @@ export function Home() {
   );
 }
 
+import { Identify } from './Identify';
 export function SearchPage() {
   const t = useText();
   const [text, setText] = useState(useApp.getState().searchQuery),
@@ -444,6 +445,7 @@ export function SearchPage() {
           aria-label={t("Поиск музыки", "Search music")}
           enterKeyHint="search"
         />
+        <Identify english={t("ru","en")==="en"} search={value=>search(value, "tracks")} />
         {text && (
           <button
             type="button"

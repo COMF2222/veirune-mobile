@@ -2,6 +2,21 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.3.0",
+      "ru": {
+        "title": "Veirune Mobile 0.3.0",
+        "changes": [
+          "В поиске можно узнать, что играет на устройстве. Для распознавания нужен Android 10 или новее."
+        ]
+      },
+      "en": {
+        "title": "Veirune Mobile 0.3.0",
+        "changes": [
+          "Identify music playing on your device from Search on Android 10 or later."
+        ]
+      }
+    },
+    {
       "version": "0.2.0",
       "ru": {
         "title": "Veirune Mobile 0.2.0",
